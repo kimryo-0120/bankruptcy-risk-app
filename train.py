@@ -17,7 +17,7 @@ from sklearn.model_selection import (StratifiedKFold, cross_val_predict,
 SEED = 42
 TARGET_RECALL = 0.80  # 倒産企業の8割以上を拾えるしきい値にする
 
-# 入力しやすさを優先して12指標に絞った（全95指標とのPR-AUC差は0.03程度）
+# 95指標全部は入力できないので12指標に絞った（比較は notebooks/model_selection.ipynb）
 FEATURES = {
     "Persistent EPS in the Last Four Seasons": "直近4四半期のEPS",
     "Borrowing dependency": "借入依存度",
@@ -97,10 +97,6 @@ def main():
     model = lgb.LGBMClassifier(**PARAMS).fit(X_tr[cols], y_tr)
     p_te = model.predict_proba(X_te[cols])[:, 1]
 
-    # 比較用: 全指標モデルと「全部健全と答える」場合
-    full = lgb.LGBMClassifier(**{**PARAMS, "colsample_bytree": 0.6}).fit(X_tr, y_tr)
-    p_full = full.predict_proba(X_te)[:, 1]
-
     out = BASE / "model"
     out.mkdir(exist_ok=True)
     model.booster_.save_model(out / "model.txt")
@@ -130,11 +126,6 @@ def main():
         "n_train": int(len(y_tr)), "n_test": int(len(y_te)),
         "cv": scores(y_tr, oof, th),
         "test": scores(y_te, p_te, th),
-        "test_full_features": scores(y_te, p_full,
-                                     threshold_for_recall(y_tr, cross_val_predict(
-                                         lgb.LGBMClassifier(**{**PARAMS, "colsample_bytree": 0.6}),
-                                         X_tr, y_tr, cv=cv, method="predict_proba")[:, 1],
-                                         TARGET_RECALL)),
         "all_healthy_accuracy": round(float((y_te == 0).mean()), 3),
     }
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -155,7 +146,6 @@ def report(meta):
     print("threshold", meta["threshold"])
     print("cv  ", meta["cv"])
     print("test", meta["test"])
-    print("test(全指標)", meta["test_full_features"])
     print("全部健全と答えた場合の正解率", meta["all_healthy_accuracy"])
 
 
